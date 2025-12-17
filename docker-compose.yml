@@ -1,0 +1,89 @@
+services:
+  qdrant:
+    image: qdrant/qdrant:v1.12.5
+    ports:
+      - "127.0.0.1:6335:6333"
+    volumes:
+      - qdrant_data:/qdrant/storage
+    environment:
+      - QDRANT__SERVICE__API_KEY=${QDRANT_API_KEY:-dev-qdrant-key}
+      - QDRANT__SERVICE__ENABLE_TLS=${QDRANT_ENABLE_TLS:-false}
+      - QDRANT__SERVICE__GRPC_PORT=6334
+      - QDRANT__LOG_LEVEL=INFO
+    user: "0:0"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    tmpfs:
+      - /tmp
+
+  ollama:
+    image: ollama/ollama:latest
+    ports:
+      - "127.0.0.1:11434:11434"
+    volumes:
+      - ollama_data:/home/ubuntu/.ollama
+    environment:
+      - OLLAMA_KEEP_ALIVE=24h
+      - OLLAMA_HOME=/home/ubuntu/.ollama
+    entrypoint: ["/bin/sh", "-lc"]   # <<< use sh, not bash
+    command: >
+      "ollama serve & sleep 5 && ollama pull llama3.1 && wait"
+    user: "0:0"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    tmpfs:
+      - /tmp
+
+  api:
+    build: ./backend
+    profiles: ["manual"]
+    env_file:
+      - .env     # 👈 load environment variables automatically
+    depends_on:
+      - qdrant
+      - ollama
+    volumes:
+      - ./artifacts:/app/artifacts
+      - ./data:/app/data
+    command: ["uvicorn","app.api:api","--host","0.0.0.0","--port","9000","--log-level","info"]
+    ports:
+      - "127.0.0.1:8000:9000"
+    environment:
+      - USE_TLS=${USE_TLS:-false}
+      - DEFAULT_API_KEY=${DEFAULT_API_KEY:-dev-key}
+      - MPLCONFIGDIR=/tmp/mpl
+      - HF_HOME=/tmp/hf_cache
+      - TRANSFORMERS_CACHE=/tmp/hf_cache
+      - SENTENCE_TRANSFORMERS_HOME=/tmp/hf_cache
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    tmpfs:
+      - /tmp
+    user: "${CONTAINER_UID:-1000}:${CONTAINER_GID:-1000}"
+    restart: unless-stopped
+
+  ui:
+    build: ./ui
+    # Depends on manual standalone API; remove api service dependency
+    depends_on: []
+    environment:
+      - VITE_API_URL=http://localhost:8000
+      - VITE_API_KEY=oJR8SV9u5Daqxh0JYY16rz02ynpmbbJKlc3zGkJcPo0
+    ports:
+      - "127.0.0.1:8501:8501"
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp
+    user: "0:0"
+    restart: unless-stopped
+
+volumes:
+  qdrant_data:
+  ollama_data:
